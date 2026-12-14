@@ -1,0 +1,40 @@
+audio:
+  enabled: true
+  backend: "auto" # auto | coreaudio | ffmpeg
+  device: "BlackHole 2ch"
+  bitrate: "96k"
+  frame_duration_ms: 20
+  buffer_frames: 256
+  local_rtp_port: 15000
+  local_rtcp_port: 15001
+  relay_udp_port: 15002
+
+media:
+  enabled: true
+  backend: "auto" # auto | media-control | applescript
+
+probe:
+  interval: "2s"
+  timeout: "300ms"
+  direct_threshold_rtt: "80ms"
+  up_success_count: 2
+  down_fail_count: 3
+  fallback_lan_ips: []
+
+turntf:
+  base_url:
+    - "https://turntf.example.com"
+  credentials:
+    login_name: "mac-speaker-client"
+    password:
+      source: "plain"
+      value: "replace-me"
+
+peer:
+  server_user:
+    node_id: 4096
+    user_id: 1036
+  remote_rule: "audio"
+
+daemon:
+  state_dir: "~/.local/state/turntf-speaker"
