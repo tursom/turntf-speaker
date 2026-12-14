@@ -1,18 +1,3 @@
-# Go binaries, packaged app and test output
-/bin/
-/turntf-speaker
-/turntf-speaker.exe
-*.test
-/coverage.out
-/coverage.html
-
-# Swift Package Manager and Xcode
-/ui/macos/.build/
-/ui/macos/.swiftpm/xcode/
-DerivedData/
-xcuserdata/
-*.xcuserstate
-
 # Local configuration and runtime files
 /pc.yaml
 /configs/pc.yaml

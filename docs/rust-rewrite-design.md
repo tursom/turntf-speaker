@@ -2,7 +2,7 @@
 
 > 本文档为 `turntf-speaker` 迁移至 **Rust + `turntf-rs` + Tauri v2** 的跨平台（Linux / Windows / macOS）架构与实施蓝图，主要面向在 Linux 开发机上推进开发与协议对拍。
 >
-> 若仅考虑在现有 Go 代码基础上做增量跨平台适配，可参阅备选方案 [cross-platform-design.md](./cross-platform-design.md)。
+> **迁移说明**：当前仓库只保留 Rust 和 Tauri v2 实现，构建、运行与测试请见 [rust.md](./rust.md)。下文对照的 Go 和 SwiftUI 源码可在 [cdd91ab](https://github.com/tursom/turntf-speaker/tree/cdd91ab2c6944bbf2686d48e22da256592cfe3da) 查阅，[Go 增量适配方案](./cross-platform-design.md) 仅供历史参考。
 
 ---
 

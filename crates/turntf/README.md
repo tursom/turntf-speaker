@@ -31,9 +31,8 @@ client schema is needed; tunnel framing belongs to `turntf-port-forward`.
 Run from the workspace root:
 
 ```sh
-cmp crates/turntf/proto/client.proto "$(go env GOMODCACHE)/github.com/tursom/turntf-go@v0.1.14/proto/client.proto"
-cargo test -p turntf
-TURNTF_BIN=/absolute/path/to/turntf cargo test -p turntf-port-forward --test go_server -- --ignored
+cargo test --locked -p turntf -p turntf-port-forward
+TURNTF_BIN=/absolute/path/to/turntf cargo test --locked -p turntf-port-forward --test go_server -- --ignored
 ```
 
 The opt-in test launches the Go binary on loopback with a temporary database

@@ -1,6 +1,6 @@
 # turntf-speaker 跨平台架构设计文档（macOS / Linux / Windows，Go 渐进路线参考）
 
-> **当前主路线已切换为 Rust 重构**：由于作者同步规划维护 Rust 版 [`turntf-rs`](https://github.com/tursom/turntf-rs) SDK，跨平台演进的主设计文档请见 [rust-rewrite-design.md](./rust-rewrite-design.md)。本文档保留作为纯 Go 增量适配的技术参考。
+> **历史方案，未采用。** 下文的目录和命令对应 [旧版源码](https://github.com/tursom/turntf-speaker/tree/cdd91ab2c6944bbf2686d48e22da256592cfe3da)。当前实现使用 Rust 和 Tauri v2，参见 [设计文档](./rust-rewrite-design.md) 与 [构建和运行说明](./rust.md)。
 
 ## 1. 背景与目标
 

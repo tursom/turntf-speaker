@@ -78,7 +78,6 @@ notarization require separate distribution credentials.
 cargo test --locked --workspace
 cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo test --locked --manifest-path apps/speaker-desktop/Cargo.toml
-go test ./...
 # Optional, starts an isolated PulseAudio server; needs pulseaudio, pacat, pactl and ffmpeg.
 ./scripts/test-pulse.sh
 # Optional, launches a local Go server with a temporary database.
@@ -87,7 +86,10 @@ TURNTF_BIN=/absolute/path/to/turntf cargo test -p turntf-port-forward --test go_
 
 The Pulse test checks real native/FFmpeg tone capture, Opus decoding, LAN probe
 and RTP forwarding, SIGKILL recovery and graceful restoration. The tunnel tests
-check Go-generated frame fixtures and a local WebSocket peer. For release
+check a local WebSocket peer and compare frames byte for byte against the five
+[`testdata/*.hex` fixtures](../crates/turntf-port-forward/tests/testdata/).
+Their original generator is preserved in [commit cdd91ab](https://github.com/tursom/turntf-speaker/blob/cdd91ab2c6944bbf2686d48e22da256592cfe3da/crates/turntf-port-forward/tests/testdata/generate.go).
+No Go toolchain is needed for the Rust build or tests. For release
 acceptance, use an actual phone to check relay playback, LAN transitions,
 seeking and cover updates. On Windows verify both VB-Cable and driverless
 loopback, including output restoration; on macOS check permissions and playback
