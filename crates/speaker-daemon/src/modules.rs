@@ -17,6 +17,7 @@ use turntf_port_forward::{UdpRelay, PACKET_MAGIC};
 pub enum Message {
     Session(Option<SessionRef>),
     Packet(Vec<u8>),
+    Answer(UserRef, Vec<u8>),
     NetworkChange,
     Action(Value, oneshot::Sender<Result<Value>>),
 }
@@ -205,6 +206,7 @@ async fn audio(
     let mut next_discover = Instant::now();
     let mut online = false;
     let mut last_source = None;
+    let mut p2p = crate::p2p::P2p::new();
     let mut buf = vec![0; 65535];
     let mut last_error = String::new();
     let mut transitions = 0;
@@ -216,10 +218,13 @@ async fn audio(
         let result: Result<()> = tokio::select! {
             msg=rx.recv()=>match msg {
                 None=>break,
+                Some(Message::Answer(sender,body))=>{p2p.answer(sender,body);Ok(())}
                 Some(Message::Session(session))=>{
+                    p2p.reset(&mut router,session.clone());
                     online=session.is_some(); relay.login(session); next_discover=Instant::now(); Ok(())
                 }
                 Some(Message::NetworkChange)=>{
+                    p2p.reset(&mut router,None);
                     router.refresh();probe.abort_all();next_probe=Instant::now();next_discover=Instant::now();Ok(())
                 }
                 Some(Message::Packet(bytes)) if bytes.starts_with(&PACKET_MAGIC)=>{
@@ -240,6 +245,7 @@ async fn audio(
                         Some("discover_lan")=>{next_probe=Instant::now();next_discover=Instant::now();Ok(())},
                         _=>Err(anyhow::anyhow!("unknown audio action")),
                     };
+                    if !router.allows_p2p(){p2p.cancel();}
                     let _=reply.send(res.map(|_|json!({"ok":true,"result":router.snapshot()})));Ok(())
                 }
             },
@@ -256,7 +262,9 @@ async fn audio(
                 router.check_writes();
                 let now=Instant::now();
                 if now>=next_probe && probe.is_empty() {probe.spawn(router.round(false));}
-                let rs=router.snapshot();
+                let p2p_state=p2p.tick(&ctx,&mut router);
+                let mut rs=router.snapshot();
+                rs["p2p_state"]=json!(p2p_state);
                 if rs["transitions"]!=transitions {
                     transitions=rs["transitions"].as_u64().unwrap_or_default();next_discover=now;
                     let _=ctx.logs.try_send(format!("route: {}",rs["last_transition"]));
@@ -287,6 +295,8 @@ async fn audio(
             }
         }
     }
+    p2p.cancel();
+    router.clear_p2p("audio stopped");
     relay.close().await;
 }
 
@@ -315,7 +325,7 @@ async fn media(
             msg=rx.recv()=>match msg {
                 None=>break,
                 Some(Message::Session(login))=>{online=login.is_some();force=true;previous=None;None},
-                Some(Message::NetworkChange)=>continue,
+                Some(Message::NetworkChange | Message::Answer(..))=>continue,
                 Some(Message::Packet(bytes))=>{received+=1; Some(MediaCommand::parse(&bytes))},
                 Some(Message::Action(req,response))=>{reply=Some(response);Some(local_command(&req))},
             }

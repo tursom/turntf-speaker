@@ -9,7 +9,7 @@ getrandom = { version = "0.3", features = ["std"] }
 prost = "0.14"
 serde_json = "1"
 tokio = { version = "1", features = ["time"] }
-turntf = { path = "../turntf" }
+turntf = { package = "speaker-turntf", path = "../turntf" }
 
 [build-dependencies]
 prost-build = "0.14"

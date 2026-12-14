@@ -34,7 +34,7 @@ pub struct UdpRelay {
     rule: String,
     handshake: Duration,
     idle: Duration,
-    session: Option<proto::SessionRef>,
+    session: Option<SessionRef>,
     active: Option<Association>,
     cooldown_until: Option<Instant>,
     in_flight: Vec<Receipt>,
@@ -74,12 +74,14 @@ impl UdpRelay {
     /// Never replay queued audio or an old association ID across login boundaries.
     pub fn login(&mut self, session: Option<SessionRef>) {
         self.reset(false);
-        self.session = session
-            .filter(|s| s.serving_node_id != 0 && !s.session_id.is_empty())
-            .map(|s| proto::SessionRef {
-                serving_node_id: s.serving_node_id,
-                session_id: s.session_id,
-            });
+        self.session = session.filter(|s| s.serving_node_id > 0 && !s.session_id.is_empty());
+    }
+
+    fn source_session(&self) -> Option<proto::SessionRef> {
+        self.session.as_ref().map(|s| proto::SessionRef {
+            serving_node_id: s.serving_node_id,
+            session_id: s.session_id.clone(),
+        })
     }
 
     fn reset(&mut self, cooldown: bool) {
@@ -121,14 +123,20 @@ impl UdpRelay {
                 .context("no relay association")?
                 .id
                 .to_vec(),
-            source_session: self.session.clone(),
+            source_session: self.source_session(),
             body: Some(body),
         })
     }
 
     async fn transmit(&self, body: Body) -> Result<()> {
+        let session = self.session.as_ref().context("not logged in")?;
         self.bus
-            .send(self.peer, self.frame(body)?, DeliveryMode::RouteRetry)
+            .send_on(
+                session,
+                self.peer,
+                self.frame(body)?,
+                DeliveryMode::RouteRetry,
+            )
             .await
     }
 
@@ -136,7 +144,7 @@ impl UdpRelay {
         self.transmit(Body::OpenRequest(OpenRequest {
             rule: self.rule.clone(),
             network: Network::Udp.into(),
-            source_session: self.session.clone(),
+            source_session: self.source_session(),
         }))
         .await
     }
@@ -221,11 +229,7 @@ impl UdpRelay {
         let len = payload.len();
         let frame = self.frame(Body::Data(Data { payload }))?;
         let session = self.session.as_ref().context("not logged in")?;
-        let source = SessionRef {
-            serving_node_id: session.serving_node_id,
-            session_id: session.session_id.clone(),
-        };
-        match self.bus.try_best_effort(&source, self.peer, frame) {
+        match self.bus.try_best_effort(session, self.peer, frame) {
             Ok(receipt) => self.in_flight.push(receipt),
             Err(e) => {
                 self.dropped += 1;

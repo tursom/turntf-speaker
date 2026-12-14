@@ -68,6 +68,8 @@ struct Server {
 
 #[derive(Message)]
 struct Login {
+    #[prost(message, optional, tag = "1")]
+    user: Option<User>,
     #[prost(string, tag = "2")]
     version: String,
     #[prost(message, optional, tag = "3")]
@@ -133,6 +135,10 @@ impl Mock {
             assert_eq!(login[0], 0x0a);
             let welcome = Server {
                 login: Some(Login {
+                    user: Some(User {
+                        node: 4096,
+                        user: 1025,
+                    }),
                     version: "client-v1alpha5".into(),
                     session: Some(SessionRef {
                         serving_node_id: 4096,

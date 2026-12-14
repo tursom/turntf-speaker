@@ -9,6 +9,7 @@ const draft = ref<Config>()
 const path = ref('pc.yaml')
 const urls = ref('')
 const ips = ref('')
+const stun = ref('')
 const busy = ref(false)
 const error = ref('')
 const message = ref('')
@@ -18,6 +19,7 @@ function setDraft(config: Config) {
   draft.value = config
   urls.value = config.turntf.base_url.join('\n')
   ips.value = config.probe.fallback_lan_ips.join('\n')
+  stun.value = config.p2p.stun.join('\n')
 }
 function lines(text: string) {
   return text.split(/[\n,]/).map(line => line.trim()).filter(Boolean)
@@ -40,6 +42,7 @@ async function run(op: 'config' | 'save' | 'test') {
       const config = draft.value
       config.turntf.base_url = lines(urls.value)
       config.probe.fallback_lan_ips = lines(ips.value)
+      config.p2p.stun = lines(stun.value)
       if (op === 'test') {
         report.value = await daemon<Report>({op, config})
       } else {
@@ -105,6 +108,9 @@ onMounted(() => run('config'))
       <label>Failure threshold<input type="number" v-model="draft.probe.down_fail_count"></label>
       <label>Audio port<input type="number" v-model="draft.probe.default_audio_port"></label>
       <label>Probe port<input type="number" v-model="draft.probe.default_probe_port"></label>
+      <h3>Peer-to-peer routing</h3>
+      <label class="row"><input type="checkbox" v-model="draft.p2p.enabled">Enable ICE / QUIC (WSS only)</label>
+      <label class="wide">Trusted UDP STUN servers, one per line (up to 4)<textarea v-model="stun" rows="2" placeholder="stun:stun.example.com:3478" /></label>
       <h3>Advanced</h3>
       <label>Request timeout<input v-model="draft.turntf.request_timeout"></label>
       <label>Ping interval<input v-model="draft.turntf.ping_interval"></label>

@@ -21,7 +21,9 @@ speaker-config = { path = "../speaker-config" }
 speaker-media = { path = "../speaker-media" }
 speaker-protocol = { path = "../speaker-protocol" }
 speaker-routing = { path = "../speaker-routing" }
-turntf = { path = "../turntf" }
+turntf = { package = "speaker-turntf", path = "../turntf" }
+turntf-p2p.workspace = true
+url = "2"
 turntf-port-forward = { path = "../turntf-port-forward" }
 tempfile = "3"
 tokio = { version = "1", features = ["full"] }

@@ -1,5 +1,6 @@
 mod ipc;
 mod modules;
+mod p2p;
 mod runtime;
 
 use anyhow::{bail, ensure, Context, Result};

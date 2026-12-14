@@ -13,6 +13,7 @@ pub struct Config {
     pub audio: AudioConfig,
     pub media: MediaConfig,
     pub probe: ProbeConfig,
+    pub p2p: P2pConfig,
     pub turntf: TurntfConfig,
     pub peer: PeerConfig,
     pub daemon: DaemonConfig,
@@ -109,6 +110,13 @@ impl Default for MediaConfig {
             poll_interval: Duration::from_secs(2),
         }
     }
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct P2pConfig {
+    pub enabled: bool,
+    pub stun: Vec<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -354,6 +362,7 @@ impl Default for Config {
             audio: AudioConfig::default(),
             media: MediaConfig::default(),
             probe: ProbeConfig::default(),
+            p2p: P2pConfig::default(),
             turntf: TurntfConfig::default(),
             peer: PeerConfig::default(),
             daemon,

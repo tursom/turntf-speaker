@@ -1,19 +1,20 @@
 [package]
-name = "turntf"
+name = "speaker-turntf"
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
-description = "turntf realtime SDK for turntf-speaker"
+description = "Realtime wrapper for turntf-speaker"
 
 [dependencies]
 anyhow = "1"
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
-prost = "0.14"
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 tokio = { version = "1.48", features = ["macros", "net", "rt", "sync", "time"] }
-tokio-tungstenite = { version = "0.28", features = ["rustls-tls-webpki-roots"] }
+turntf-sdk = { package = "turntf", git = "https://github.com/tursom/turntf-rs.git", rev = "233a63e2af28b5a60e95646b76e9488b7fb80938" }
 url = "2.5"
-webpki-roots = "1"
+
+[dev-dependencies]
+prost = "0.14"
+tokio-tungstenite = { version = "0.28", features = ["rustls-tls-webpki-roots"] }
 
 [build-dependencies]
 prost-build = "0.14"

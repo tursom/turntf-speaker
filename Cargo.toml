@@ -3,5 +3,8 @@ resolver = "2"
 members = ["crates/*"]
 exclude = ["apps/speaker-desktop"]
 
+[workspace.dependencies]
+turntf-p2p = { git = "https://github.com/tursom/turntf-rs.git", rev = "233a63e2af28b5a60e95646b76e9488b7fb80938" }
+
 [profile.dev]
 debug = 0

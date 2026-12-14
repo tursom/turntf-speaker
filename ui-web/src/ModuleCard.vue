@@ -31,6 +31,7 @@ function actionIcon(id: string) {
       <span v-for="value in [details.active_backend || details.backend, details.bitrate, details.virtual_device, media?.app].filter(Boolean)" :key="value">{{ value }}</span>
       <template v-if="router">
         <span v-if="router.direct_packets != null">Direct {{ router.direct_packets }}</span>
+        <span v-if="router.p2p_state && router.p2p_state !== 'disabled'">P2P {{ router.p2p_state }} · {{ router.p2p_packets ?? 0 }} packets</span>
         <span v-if="router.relay_packets != null">Relay {{ router.relay_packets }}</span>
         <span v-if="router.dropped_packets != null">Dropped {{ router.dropped_packets }}</span>
         <span v-for="peer in router.candidates" :key="peer.ip">{{ peer.ip }} · {{ peer.last_error || (peer.last_rtt_ms == null ? 'Pending' : `${peer.last_rtt_ms} ms`) }}</span>

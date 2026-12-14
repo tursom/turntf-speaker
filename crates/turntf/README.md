@@ -1,41 +1,50 @@
-# turntf realtime SDK
+# speaker-turntf
 
-`turntf::realtime` implements the speaker's transient-only `/ws/realtime`
-client (`client-v1alpha5`). Pass the configured password unchanged, including
-for `plain` credentials. Use HTTPS or WSS outside loopback tests. Both send
-modes await a correlated `transient_accepted`, not a peer acknowledgement.
-On disconnect, outstanding sends fail and are never replayed on a new session.
-For ordered high-rate audio, `Bus::try_best_effort` also accepts a session
-reference and returns a nonblocking receipt. The UDP relay checks these
-receipts while transmitting and caps outstanding frames at 64. `current_login`
-returns the active user and session. `start_with_cursors` accepts an alternative
-`CursorStore`; storage callbacks run on the supervisor and must not block.
+Speaker's realtime wrapper around the [turntf Rust SDK](https://github.com/tursom/turntf-rs/tree/233a63e2af28b5a60e95646b76e9488b7fb80938).
+Sibling crates can keep `use turntf::realtime` with this dependency:
 
-Drain the event receiver continuously. A full queue disconnects the session
-instead of blocking RPC responses indefinitely. The last 4096 distinct pushed
-message cursors are retained in memory across reconnects. Packets have no cursor.
+```toml
+turntf = { package = "speaker-turntf", path = "../turntf" }
+```
 
-## Provenance
+`start(Config)` returns a cloneable `Bus` and a single event receiver. Supply
+either a login name or positive node and user IDs. The password is the exact
+wire value, including for plain credentials; the wrapper does not hash or trim
+it. Use HTTPS or WSS outside loopback tests.
 
-Adapted from [tursom/turntf-rs](https://github.com/tursom/turntf-rs/tree/0bb35dc006bbac8967d86bc5fcb1efb855c09bc7)
-(MIT): `build.rs`, client framing, URL conversion, login and packet mapping,
-reference types and cursor handling. The speaker-specific supervisor owns a
-bounded send queue per session and one event receiver across cluster failover.
-`proto/client.proto` and `LICENSE` are unmodified from
-[tursom/turntf-go v0.1.14](https://github.com/tursom/turntf-go/tree/v0.1.14),
-including the stream envelope fields absent from the Rust reference. Only the
-client schema is needed; tunnel framing belongs to `turntf-port-forward`.
+The SDK handles `/ws/realtime` (`client-v1alpha5`, `transient_only`), heartbeat,
+RPC correlation and ACK framing. SDK reconnect is disabled. The supervisor
+rotates through distinct endpoints, limits login to the lesser of five seconds
+and `request_timeout`, and backs off from 1 to 30 seconds between failed rounds.
+`reconnect()` interrupts a dial, backoff or active session. `close()` waits for
+shutdown. Each attempt owns a fresh SDK client and closes it even on cancellation.
+
+## Delivery
+
+`send` and `send_on` wait for server acceptance, not peer receipt. `send_on`
+requires the current **local** session (`current_login().session` when logged
+in); it does not select a remote session. `try_best_effort` checks the same
+session, enqueues immediately and returns a `Receipt` to poll with `try_result`.
+Each session has a 128-entry FIFO and up to 64 in-flight packet RPCs. Sends
+start in order and can finish out of order. The deadline includes queue time.
+Outstanding sends fail on disconnect and never move to the next session.
+
+Drain events continuously. `Event::Packet` carries transient traffic. Durable
+pushes, if received, produce `Event::Message` and are acknowledged only after
+the event is queued and the cursor recorded. A full event queue or lagged SDK
+subscription disconnects the session. `start_with_cursors` accepts a synchronous,
+nonblocking `CursorStore`. The default keeps 4096 distinct `(recipient, node_id,
+seq)` cursors for reconnect logins, without retaining message bodies. A zero
+recipient represents a legacy cursor for the logged-in user.
 
 ## Verification
 
-Run from the workspace root:
+`proto/client.proto` is an exact copy from the pinned SDK for loopback mocks
+only. The SDK requires login responses to include `user`, `protocol_version`
+and a valid `session_ref`. Run from the `turntf-speaker` workspace root:
 
 ```sh
-cargo test --locked -p turntf -p turntf-port-forward
+cargo test --locked -p speaker-turntf
+cargo test --locked -p turntf-port-forward
 TURNTF_BIN=/absolute/path/to/turntf cargo test --locked -p turntf-port-forward --test go_server -- --ignored
 ```
-
-The opt-in test launches the Go binary on loopback with a temporary database
-and a single-node cluster manager for transient routing. It logs in twice
-(by name and by ID), sends JSON and binary packets, runs a UDP tunnel round trip with a simulated peer, and reconnects. Tested
-with `tursom/turntf` at `8c37124`.

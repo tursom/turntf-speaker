@@ -1,24 +1,68 @@
-//! Transient packets over /ws/realtime.
-// Adapted from tursom/turntf-rs 0bb35dc (MIT), src/{types,client,store}.rs.
+//! Supervised transient packets over /ws/realtime.
 
+use std::collections::VecDeque;
+use std::fmt;
 use std::time::Duration;
 
 use anyhow::{ensure, Context, Result};
 use tokio::sync::{mpsc, oneshot, watch};
-use tokio::time::{sleep, timeout};
-use tokio_tungstenite::tungstenite::protocol::{frame::coding::CloseCode, CloseFrame};
+use tokio::time::{sleep, timeout, timeout_at, Instant};
 
+mod sdk;
 #[cfg(test)]
 mod tests;
-mod wire;
 
-pub use crate::proto::{Error as ServerError, MessageCursor};
-pub use wire::MemoryCursorStore;
+pub use turntf_sdk::SessionRef;
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct ServerError {
+    pub code: String,
+    pub message: String,
+    pub request_id: u64,
+}
+
+impl fmt::Display for ServerError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "turntf {}: {} (request {})",
+            self.code, self.message, self.request_id
+        )
+    }
+}
+
+impl std::error::Error for ServerError {}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct MessageCursor {
+    pub recipient: UserRef,
+    pub node_id: i64,
+    pub seq: i64,
+}
 
 /// Access is serialized by the connection supervisor. Implementations must not block.
 pub trait CursorStore: Send + Sync + 'static {
     fn snapshot(&self) -> Vec<MessageCursor>;
     fn remember(&mut self, cursor: MessageCursor);
+}
+
+/// Individual cursors, not high-water marks. Bound the size of reconnect logins.
+#[derive(Default)]
+pub struct MemoryCursorStore(VecDeque<MessageCursor>);
+
+impl CursorStore for MemoryCursorStore {
+    fn snapshot(&self) -> Vec<MessageCursor> {
+        self.0.iter().copied().collect()
+    }
+
+    fn remember(&mut self, cursor: MessageCursor) {
+        if !self.0.contains(&cursor) {
+            if self.0.len() == 4096 {
+                self.0.pop_front();
+            }
+            self.0.push_back(cursor);
+        }
+    }
 }
 
 #[derive(Clone, Default)]
@@ -37,12 +81,6 @@ pub struct Config {
 pub struct UserRef {
     pub node_id: i64,
     pub user_id: i64,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
-pub struct SessionRef {
-    pub serving_node_id: i64,
-    pub session_id: String,
 }
 
 #[derive(Clone, Debug)]
@@ -64,12 +102,14 @@ pub enum Event {
     Disconnected(String),
     Fatal(String),
     Packet { sender: UserRef, body: Vec<u8> },
+    Message { sender: UserRef, body: Vec<u8> },
 }
 
 struct Request {
     target: UserRef,
     body: Vec<u8>,
     mode: DeliveryMode,
+    expires: Instant,
     reply: oneshot::Sender<Result<()>>,
 }
 
@@ -80,7 +120,7 @@ struct Active {
 }
 
 pub struct Receipt {
-    expires: tokio::time::Instant,
+    expires: Instant,
     result: oneshot::Receiver<Result<()>>,
 }
 
@@ -91,7 +131,7 @@ impl Receipt {
             Err(oneshot::error::TryRecvError::Closed) => {
                 Some(Err(anyhow::anyhow!("turntf disconnected")))
             }
-            Err(_) if tokio::time::Instant::now() >= self.expires => {
+            Err(_) if Instant::now() >= self.expires => {
                 Some(Err(anyhow::anyhow!("turntf send timed out")))
             }
             Err(_) => None,
@@ -125,23 +165,18 @@ impl Bus {
             target.node_id != 0 && target.user_id != 0 && !body.is_empty(),
             "invalid packet"
         );
-        let active = self.active.borrow();
-        let active = active.as_ref().context("turntf not connected")?;
-        ensure!(&active.login.session == session, "stale turntf session");
+        let tx = self.sender(Some(session))?;
+        let expires = Instant::now() + self.request_timeout;
         let (reply, result) = oneshot::channel();
-        active
-            .tx
-            .try_send(Request {
-                target,
-                body,
-                mode: DeliveryMode::BestEffort,
-                reply,
-            })
-            .map_err(|_| anyhow::anyhow!("turntf send queue unavailable"))?;
-        Ok(Receipt {
-            expires: tokio::time::Instant::now() + self.request_timeout,
-            result,
+        tx.try_send(Request {
+            target,
+            body,
+            mode: DeliveryMode::BestEffort,
+            expires,
+            reply,
         })
+        .map_err(|_| anyhow::anyhow!("turntf send queue unavailable"))?;
+        Ok(Receipt { expires, result })
     }
 
     /// Interrupt the current connection, dial or backoff. Coalesce repeated requests.
@@ -156,20 +191,47 @@ impl Bus {
 
     /// Both modes wait for the server's transient_accepted (not peer receipt).
     pub async fn send(&self, target: UserRef, body: Vec<u8>, mode: DeliveryMode) -> Result<()> {
+        self.send_inner(None, target, body, mode).await
+    }
+
+    /// Like `send`, but only from the specified local session.
+    pub async fn send_on(
+        &self,
+        session: &SessionRef,
+        target: UserRef,
+        body: Vec<u8>,
+        mode: DeliveryMode,
+    ) -> Result<()> {
+        self.send_inner(Some(session), target, body, mode).await
+    }
+
+    fn sender(&self, session: Option<&SessionRef>) -> Result<mpsc::Sender<Request>> {
+        let active = self.active.borrow();
+        let active = active.as_ref().context("turntf not connected")?;
+        if let Some(session) = session {
+            ensure!(&active.login.session == session, "stale turntf session");
+        }
+        Ok(active.tx.clone())
+    }
+
+    async fn send_inner(
+        &self,
+        session: Option<&SessionRef>,
+        target: UserRef,
+        body: Vec<u8>,
+        mode: DeliveryMode,
+    ) -> Result<()> {
         ensure!(target.node_id != 0 && target.user_id != 0, "invalid target");
         ensure!(!body.is_empty(), "body is required");
-        let tx = self
-            .active
-            .borrow()
-            .as_ref()
-            .map(|active| active.tx.clone())
-            .context("turntf not connected")?;
+        let tx = self.sender(session)?;
+        let expires = Instant::now() + self.request_timeout;
         let (reply, result) = oneshot::channel();
-        timeout(self.request_timeout, async {
+        timeout_at(expires, async {
             tx.send(Request {
                 target,
                 body,
                 mode,
+                expires,
                 reply,
             })
             .await
@@ -206,16 +268,23 @@ pub fn start_with_cursors(
     tokio::spawn(async move {
         let mut next = 0;
         loop {
+            // The SDK owns a background task even while connect() is pending.
+            // Keep its handle outside the future canceled by this select.
+            let mut dialing: Option<sdk::Connection> = None;
             let attempt = tokio::select! {
                 biased;
                 changed = control.changed() => {
+                    if let Some(conn) = dialing.take() { conn.close().await; }
                     if changed.is_err() || *control.borrow_and_update() { break; }
                     continue;
                 }
-                _ = events.closed() => break,
-                result = dial_cluster(&cfg, &events, &cursors, &mut next) => result,
+                _ = events.closed() => {
+                    if let Some(conn) = dialing.take() { conn.close().await; }
+                    break;
+                }
+                result = dial_cluster(&cfg, &events, &cursors, &mut next, &mut dialing) => result,
             };
-            let (mut socket, login) = match attempt {
+            let (mut conn, login) = match attempt {
                 Ok(connection) => connection,
                 Err(err) => {
                     tokio::select! {
@@ -237,15 +306,11 @@ pub fn start_with_cursors(
                     let permit = events.reserve().await?;
                     active.send_replace(Some(Active{tx,login:login.clone()}));
                     permit.send(Event::Login(login));
-                    wire::serve(&mut socket, &cfg, &events, rx, &mut cursors).await
+                    conn.serve(&events, rx, &mut cursors).await
                 } => Some(result.err().map_or_else(|| "turntf disconnected".into(), |e| format!("{e:#}"))),
             };
             active.send_replace(None);
-            let normal = CloseFrame {
-                code: CloseCode::Normal,
-                reason: Default::default(),
-            };
-            let _ = timeout(Duration::from_millis(250), socket.close(Some(normal))).await;
+            conn.close().await;
             let Some(reason) = reason else { break };
             tokio::select! {
                 _ = events.send(Event::Disconnected(reason)) => (),
@@ -261,7 +326,8 @@ async fn dial_cluster(
     events: &mpsc::Sender<Event>,
     cursors: &dyn CursorStore,
     next: &mut usize,
-) -> Result<(wire::Socket, Login)> {
+    dialing: &mut Option<sdk::Connection>,
+) -> Result<(sdk::Connection, Login)> {
     let mut urls = Vec::new();
     for base in &cfg.base_urls {
         let base = base.trim().trim_end_matches('/');
@@ -272,7 +338,7 @@ async fn dial_cluster(
     ensure!(!urls.is_empty(), "turntf.base_url is required");
     ensure!(!cfg.password.trim().is_empty(), "password is required");
     let valid_selector = if cfg.login_name.trim().is_empty() {
-        cfg.node_id != 0 && cfg.user_id != 0
+        cfg.node_id > 0 && cfg.user_id > 0
     } else {
         cfg.node_id == 0 && cfg.user_id == 0
     };
@@ -287,23 +353,21 @@ async fn dial_cluster(
         for _ in 0..urls.len() {
             let base = urls[*next];
             *next = (*next + 1) % urls.len();
-            let attempt = timeout(dial_timeout, wire::connect(base, cfg, cursors))
-                .await
-                .context("turntf login timed out")
-                .and_then(|r| r);
+            let attempt = match sdk::Connection::new(base, cfg, cursors) {
+                Ok(conn) => timeout(dial_timeout, dialing.insert(conn).connect(base))
+                    .await
+                    .context("turntf login timed out")
+                    .and_then(|r| r),
+                Err(err) => Err(err),
+            };
             match attempt {
-                Ok((socket, session, user)) => {
-                    return Ok((
-                        socket,
-                        Login {
-                            user,
-                            session,
-                            base_url: base.to_owned(),
-                        },
-                    ));
-                }
+                Ok(login) => return Ok((dialing.take().unwrap(), login)),
                 Err(err) => {
-                    if wire::permanent(&err) {
+                    if let Some(conn) = dialing.as_ref() {
+                        conn.close().await;
+                    }
+                    *dialing = None;
+                    if sdk::permanent(&err) {
                         permanent += 1;
                         if permanent == urls.len() {
                             return Err(err);

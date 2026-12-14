@@ -43,6 +43,9 @@ impl Config {
         default_if_zero(&mut p.default_audio_port, dp.default_audio_port);
         default_if_zero(&mut p.default_probe_port, dp.default_probe_port);
 
+        for address in &mut self.p2p.stun {
+            *address = address.trim().to_owned();
+        }
         let t = &mut self.turntf;
         let mut seen = HashSet::new();
         t.base_url.retain_mut(|url| {
@@ -89,6 +92,19 @@ impl Config {
                         .is_some_and(|(_, s)| !s.starts_with('/')),
                 "invalid turntf.base_url[{index}]: host is required"
             );
+        }
+        ensure!(
+            self.p2p.stun.len() <= 4,
+            "p2p.stun supports up to four UDP STUN servers"
+        );
+        for (index, address) in self.p2p.stun.iter().enumerate() {
+            let valid = address.strip_prefix("stun:").is_some_and(|host| {
+                !host.contains(['/', '?', '#', '@', '\\'])
+                    && !host.chars().any(char::is_whitespace)
+                    && url::Url::parse(&format!("stun://{host}"))
+                        .is_ok_and(|url| url.has_host() && url.port().is_some_and(|p| p > 0))
+            });
+            ensure!(valid, "p2p.stun[{index}] must be stun:host:port");
         }
         let c = &self.turntf.credentials;
         ensure!(

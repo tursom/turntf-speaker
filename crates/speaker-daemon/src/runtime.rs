@@ -40,20 +40,32 @@ impl LogRing {
     }
 }
 
-fn destination(peer: UserRef, sender: UserRef, body: &[u8]) -> Option<&'static str> {
+fn destination(
+    peer: UserRef,
+    sender: UserRef,
+    body: Vec<u8>,
+    transient: bool,
+) -> Option<(&'static str, Message)> {
     if peer != sender {
         return None;
     }
     if body.starts_with(&PACKET_MAGIC) {
-        return Some("audio");
+        return Some(("audio", Message::Packet(body)));
     }
     #[derive(Deserialize)]
     struct Header {
         r#type: String,
     }
-    match serde_json::from_slice::<Header>(body).ok()?.r#type.as_str() {
-        "audio_lan_info" => Some("audio"),
-        "audio_media_command" => Some("media"),
+    match serde_json::from_slice::<Header>(&body)
+        .ok()?
+        .r#type
+        .as_str()
+    {
+        "audio_lan_info" => Some(("audio", Message::Packet(body))),
+        "turntf_p2p_answer" if transient && body.len() <= 16 * 1024 => {
+            Some(("audio", Message::Answer(sender, body)))
+        }
+        "audio_media_command" => Some(("media", Message::Packet(body))),
         _ => None,
     }
 }
@@ -98,6 +110,13 @@ pub async fn run(cfg: Config, path: String) -> Result<()> {
         ),
         Module::new("media", "Media Control", "Now playing and remote control"),
     ];
+    let dispatch = |modules: &[Module], sender, body, transient| {
+        if let Some((id, message)) = destination(peer, sender, body, transient) {
+            if let Some(module) = modules.iter().find(|m| m.id == id) {
+                module.post(message);
+            }
+        }
+    };
     let mut shutdown = None;
     let mut session = None;
     let mut logins = 0u64;
@@ -148,11 +167,8 @@ pub async fn run(cfg: Config, path: String) -> Result<()> {
                         session=None;
                         for m in &modules {m.session(None).await;}
                     }
-                    Event::Packet{sender,body}=>{
-                        if let Some(id)=destination(peer,sender,&body){
-                            if let Some(m)=modules.iter().find(|m|m.id==id){m.post(Message::Packet(body));}
-                        }
-                    }
+                    Event::Packet{sender,body}=>dispatch(&modules,sender,body,true),
+                    Event::Message{sender,body}=>dispatch(&modules,sender,body,false),
                 },
                 Some(Call{op,response})=calls.recv()=>{
                     let value=match op {
@@ -217,11 +233,23 @@ mod tests {
         for body in [
             br#"{"type":"audio_media_command"}"#.as_slice(),
             br#"{"type":"audio_lan_info"}"#,
+            br#"{"type":"turntf_p2p_answer"}"#,
             &PACKET_MAGIC,
         ] {
-            assert!(destination(peer, peer, body).is_some());
-            assert!(destination(peer, UserRef { user_id: 4, ..peer }, body).is_none());
-            assert!(destination(peer, UserRef { node_id: 4, ..peer }, body).is_none());
+            assert!(destination(peer, peer, body.to_vec(), true).is_some());
+            assert!(
+                destination(peer, UserRef { user_id: 4, ..peer }, body.to_vec(), true).is_none()
+            );
+            assert!(
+                destination(peer, UserRef { node_id: 4, ..peer }, body.to_vec(), true).is_none()
+            );
         }
+        assert!(destination(
+            peer,
+            peer,
+            br#"{"type":"turntf_p2p_answer"}"#.to_vec(),
+            false
+        )
+        .is_none());
     }
 }

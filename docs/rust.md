@@ -1,8 +1,10 @@
 # Rust speaker: build, run and verify
 
 Use current stable Rust, CMake and a C/C++ toolchain. Desktop builds also need
-Node.js 22.12+ and npm. The root workspace includes the [realtime SDK](../crates/turntf/README.md)
-and the `turntf-port-forward` client; no sibling checkout or system protoc is required.
+Node.js 22.12+ and npm. Cargo fetches `turntf` and `turntf-p2p` from the pinned
+[turntf-rs revision](https://github.com/tursom/turntf-rs/tree/233a63e2af28b5a60e95646b76e9488b7fb80938).
+The workspace contains the [SDK adapter](../crates/turntf/README.md) and
+`turntf-port-forward` client; no sibling checkout or system protoc is required.
 The Tauri v2 app uses a separate lockfile so headless builds don't need WebKit.
 
 ## Prerequisites
@@ -56,6 +58,33 @@ The action body is JSON, e.g. `{"action":"set_route_mode","params":{"mode":"auto
 The native pipeline hands RTP directly to the router. `local_rtp_port` and
 `local_rtcp_port` remain config-compatible; `relay_udp_port` listens on IPv4 loopback.
 
+## Peer-to-peer audio
+
+The default remains LAN UDP or relay. To opt into ICE with mutually authenticated
+QUIC, enable it in Settings or add this section to `pc.yaml` and restart:
+
+```yaml
+p2p:
+  enabled: true
+  stun: []
+```
+
+Use a dedicated `peer.server_user` with a compatible P2P responder. Only a
+currently connected HTTPS/WSS endpoint can carry offers. The configured peer
+can see your ICE candidate addresses. An empty list uses host candidates only;
+for NAT traversal add up to four trusted UDP servers such as `stun:stun.example.com:3478`.
+The servers will see your public address. No third-party server is preconfigured.
+
+In `auto`, the priority is `DIRECT` (LAN UDP), `P2P`, then `RELAY`. While
+negotiation is pending, or if the phone does not answer, RTP continues over
+the relay. Failed negotiations retry after 30 seconds. Session and network
+changes discard the old negotiation. Manual `force_relay` and `force_direct`
+both bypass P2P. Packets larger than 1100 bytes fall back to the relay intact;
+three consecutive oversized packets disable P2P until audio is restarted.
+`status --json` reports `p2p_state`, `p2p_packets`, the current mode and RTT
+in the audio module's `details.router` object. `requires_wss` means the active
+signaling endpoint is not encrypted.
+
 ## Desktop
 
 ```sh
@@ -81,7 +110,7 @@ cargo test --locked --manifest-path apps/speaker-desktop/Cargo.toml
 # Optional, starts an isolated PulseAudio server; needs pulseaudio, pacat, pactl and ffmpeg.
 ./scripts/test-pulse.sh
 # Optional, launches a local Go server with a temporary database.
-TURNTF_BIN=/absolute/path/to/turntf cargo test -p turntf-port-forward --test go_server -- --ignored
+TURNTF_BIN=/absolute/path/to/turntf cargo test --locked -p turntf-port-forward --test go_server -- --ignored
 ```
 
 The Pulse test checks real native/FFmpeg tone capture, Opus decoding, LAN probe

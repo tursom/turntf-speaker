@@ -57,6 +57,33 @@ probe:
 }
 
 #[test]
+fn p2p_is_opt_in_and_accepts_only_udp_stun_servers() {
+    assert_eq!(load(LOGIN).unwrap().p2p, P2pConfig::default());
+    let cfg = load(&format!(
+        "{LOGIN}p2p:\n  enabled: true\n  stun: [' stun:example.com:3478 ', 'stun:[::1]:3478']"
+    ))
+    .unwrap();
+    assert!(cfg.p2p.enabled);
+    assert_eq!(cfg.p2p.stun, ["stun:example.com:3478", "stun:[::1]:3478"]);
+    for bad in [
+        "turn:host:3478",
+        "stun:host:0",
+        "stun:host:3478?transport=tcp",
+        "stun://host:3478",
+        "stun:user@host:3478",
+        "stun::3478",
+    ] {
+        assert!(
+            load(&format!("{LOGIN}p2p:\n  stun: ['{bad}']")).is_err(),
+            "{bad}"
+        );
+    }
+    let mut cfg = cfg;
+    cfg.p2p.stun = vec!["stun:localhost:3478".into(); 5];
+    assert!(cfg.validate().is_err());
+}
+
+#[test]
 fn urls_normalize_and_preserve_order() {
     let cfg = load(&LOGIN.replace("\"https://turntf.example.com\"", r#"[" https://node1.example.com/ ", "https://node2.example.com", "https://node1.example.com"]"#)).unwrap();
     assert_eq!(

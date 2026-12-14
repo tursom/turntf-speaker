@@ -23,6 +23,8 @@ export interface Module {
       target?: string
       last_rtt_ms?: number
       direct_packets?: number
+      p2p_packets?: number
+      p2p_state?: string
       relay_packets?: number
       dropped_packets?: number
       candidates?: {ip: string; last_rtt_ms?: number; last_error?: string}[]
@@ -48,6 +50,7 @@ export interface Config {
     frame_duration_ms: number; buffer_frames: number; local_rtp_port: number; local_rtcp_port: number;
     relay_udp_port: number; ffmpeg_path?: string; switch_audio_source_path?: string }
   media: { enabled: boolean; backend: string; poll_interval: string; media_control_path?: string }
+  p2p: { enabled: boolean; stun: string[] }
   probe: { interval: string; timeout: string; direct_threshold_rtt: string; up_success_count: number;
     down_fail_count: number; fallback_lan_ips: string[]; default_audio_port: number; default_probe_port: number }
   turntf: { base_url: string[]; request_timeout: string; ping_interval: string;

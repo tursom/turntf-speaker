@@ -22,6 +22,10 @@ probe:
   down_fail_count: 3
   fallback_lan_ips: []
 
+p2p:
+  enabled: false # WSS only; share local ICE candidates with the configured peer
+  stun: [] # up to four trusted UDP servers, e.g. ["stun:stun.example.com:3478"]
+
 turntf:
   base_url:
     - "https://turntf.example.com"
