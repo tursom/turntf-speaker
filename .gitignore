@@ -23,3 +23,9 @@ xcuserdata/
 
 # macOS
 .DS_Store
+
+# Rust and Tauri
+target/
+/apps/speaker-desktop/gen/
+/ui-web/node_modules/
+/ui-web/dist/

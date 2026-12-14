@@ -1,0 +1,7 @@
+[workspace]
+resolver = "2"
+members = ["crates/*"]
+exclude = ["apps/speaker-desktop"]
+
+[profile.dev]
+debug = 0

@@ -1,5 +1,14 @@
 # turntf-speaker
 
+## Rust desktop and CLI
+
+The cross-platform Rust implementation lives in `crates/`, `apps/speaker-desktop/`
+and `ui-web/`. See [Rust setup and verification](docs/rust.md) for Linux,
+Windows and macOS. The Go and Swift implementation below remains available for
+macOS and protocol regression testing. Run only one daemon per state directory.
+
+## Original macOS implementation
+
 macOS system audio capture (`BlackHole 2ch` + low-latency CoreAudio `AUHAL` / `libopus` RTP, with `ffmpeg` fallback) and adaptive `DIRECT` LAN / `turntf` `/ws/realtime` relay client, paired with a native macOS menu bar control UI (`TurntfSpeaker.app`) and an extensible modular daemon architecture.
 
 ## Architecture Overview

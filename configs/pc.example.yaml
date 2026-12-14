@@ -1,7 +1,8 @@
 audio:
   enabled: true
-  backend: "auto" # auto | coreaudio | ffmpeg
-  device: "BlackHole 2ch"
+  backend: "auto" # Rust: auto | pulse | pipewire | wasapi | coreaudio | ffmpeg
+  # Omit device to use turntf_speaker (Linux), VB-Cable (Windows) or BlackHole 2ch (macOS).
+  # switch_device: false  # Rust only: keep current default output
   bitrate: "96k"
   frame_duration_ms: 20
   buffer_frames: 256
@@ -11,7 +12,7 @@ audio:
 
 media:
   enabled: true
-  backend: "auto" # auto | media-control | applescript
+  backend: "auto" # Rust: auto | mpris | smtc | media-control | applescript | none
 
 probe:
   interval: "2s"
@@ -36,5 +37,4 @@ peer:
     user_id: 1036
   remote_rule: "audio"
 
-daemon:
-  state_dir: "~/.local/state/turntf-speaker"
+daemon: {} # use the platform state directory

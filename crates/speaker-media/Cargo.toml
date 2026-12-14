@@ -1,0 +1,38 @@
+[package]
+name = "speaker-media"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+anyhow = "1"
+async-trait = "0.1"
+base64 = "0.22"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
+sha2 = "0.10"
+speaker-config = { path = "../speaker-config" }
+speaker-protocol = { path = "../speaker-protocol" }
+tokio = { version = "1", features = ["rt", "sync", "time"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+futures-util = "0.3"
+zbus = { version = "5.13", default-features = false, features = ["tokio"] }
+
+[target.'cfg(unix)'.dependencies]
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+tokio = { version = "1", features = ["fs", "io-util", "macros", "process"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+serde_json = "1"
+tokio-util = { version = "0.7", features = ["codec"] }
+futures-util = "0.3"
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = ["Foundation", "Media_Control", "Storage_Streams", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_WinRT"] }
+
+[dev-dependencies]
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "rt", "net"] }
+tokio-util = { version = "0.7", features = ["codec"] }
+tempfile = "3"
